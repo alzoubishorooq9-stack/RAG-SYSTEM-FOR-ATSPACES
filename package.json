@@ -1,0 +1,36 @@
+{
+  "name": "atspaces-rag",
+  "version": "1.0.0",
+  "description": "Hybrid RAG system for AtSpaces platform",
+  "scripts": {
+    "migrate": "npx prisma migrate dev",
+    "generate": "npx prisma generate",
+    "setup:pgvector": "npx ts-node prisma/setup-pgvector.ts",
+    "seed": "npx ts-node prisma/seed.ts",
+    "seed:docs": "npx ts-node prisma/seed-docs.ts",
+    "db:setup": "npm run migrate && npm run setup:pgvector && npm run seed && npm run seed:docs",
+    "studio": "npx prisma studio",
+    "chat": "npx ts-node src/index.ts"
+  },
+  "dependencies": {
+    "@huggingface/inference": "^4.13.15",
+    "@langchain/core": "^1.1.31",
+    "@langchain/langgraph": "^1.2.2",
+    "@langchain/textsplitters": "^1.0.1",
+    "@prisma/client": "^6.4.0",
+    "dotenv": "^17.3.1",
+    "mammoth": "^1.11.0",
+    "nodemailer": "^8.0.2",
+    "pdf-parse": "^2.4.5",
+    "pdfkit": "^0.17.2",
+    "prisma": "^6.4.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/nodemailer": "^7.0.11",
+    "@types/pdfkit": "^0.17.5",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.0"
+  }
+}

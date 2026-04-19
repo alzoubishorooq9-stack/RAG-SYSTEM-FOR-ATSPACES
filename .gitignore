@@ -1,0 +1,8 @@
+node_modules
+dist
+.env
+*.db
+*.db-journal
+prisma/migrations/*
+!prisma/migrations/migration_lock.prisma
+.DS_Store

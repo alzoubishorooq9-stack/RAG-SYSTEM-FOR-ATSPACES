@@ -1,0 +1,396 @@
+// Prisma schema for AtSpaces Hybrid RAG System
+// PostgreSQL + pgvector for vector similarity search
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+// ============================================================
+// CORE USER & AUTH MODELS
+// ============================================================
+
+model User {
+  id                  Int               @id @default(autoincrement())
+  email               String?           @unique
+  phoneNumber         String?           @unique @map("phone_number")
+  passwordHash        String?           @map("password_hash")
+  businessName        String?           @map("business_name")
+  tradeLicenseNumber  String?           @map("trade_license_number")
+  branchAddress       String?           @map("branch_address")
+  ownerName           String?           @map("owner_name")
+  registrationHash    String?           @map("registration_hash")
+  role                String            @default("CUSTOMER") // CUSTOMER | VENDOR | ADMIN
+  status              String            @default("PENDING")  // PENDING | ACTIVE | SUSPENDED
+  pendingEmail        String?           @map("pending_email")
+  mfaSecret           String?           @map("mfa_secret")
+  mfaEnabled          Boolean           @default(false) @map("mfa_enabled")
+  mfaBackupCodes      String?           @map("mfa_backup_codes")
+  failedLoginAttempts Int               @default(0) @map("failed_login_attempts")
+  lockedUntil         DateTime?         @map("locked_until")
+  createdAt           DateTime          @default(now()) @map("created_at")
+  reviewedRequests    ApprovalRequest[] @relation("AdminReviews")
+  approvalRequests    ApprovalRequest[] @relation("VendorRequests")
+  bookings            Booking[]
+  branches            Branch[]
+  conversations       Conversation[]
+  memories            UserMemory[]
+  otpSessions         OTPSession[]
+
+  @@index([role])
+  @@map("users")
+}
+
+model OTPSession {
+  id          Int      @id @default(autoincrement())
+  userId      Int?     @map("user_id")
+  phoneNumber String   @map("phone_number")
+  otpCode     String   @map("otp_code")
+  purpose     String   // LOGIN | REGISTER | RESET_PASSWORD
+  expiresAt   DateTime @map("expires_at")
+  isUsed      Boolean  @default(false) @map("is_used")
+  createdAt   DateTime @default(now()) @map("created_at")
+  user        User?    @relation(fields: [userId], references: [id])
+
+  @@index([phoneNumber, expiresAt])
+  @@map("otp_sessions")
+}
+
+// ============================================================
+// BRANCH & LOCATION MODELS
+// ============================================================
+
+model Branch {
+  id               Int               @id @default(autoincrement())
+  vendorId         Int               @map("vendor_id")
+  name             String
+  location         String
+  status           String            @default("UNDER_REVIEW") // UNDER_REVIEW | ACTIVE | SUSPENDED
+  occupancyRate    Float             @default(0) @map("occupancy_rate")
+  accessMapUrl     String?           @map("access_map_url")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  approvalRequests ApprovalRequest[]
+  bookings         Booking[]
+  facilities       BranchFacility[]
+  vendor           User              @relation(fields: [vendorId], references: [id])
+  vendorServices   VendorService[]
+
+  @@index([vendorId])
+  @@map("branches")
+}
+
+model Facility {
+  id        Int              @id @default(autoincrement())
+  name      String           @unique
+  icon      String?
+  createdAt DateTime         @default(now()) @map("created_at")
+  branches  BranchFacility[]
+
+  @@map("facilities")
+}
+
+model BranchFacility {
+  id          Int      @id @default(autoincrement())
+  branchId    Int      @map("branch_id")
+  facilityId  Int      @map("facility_id")
+  isAvailable Boolean  @default(true) @map("is_available")
+  description String?
+  facility    Facility @relation(fields: [facilityId], references: [id])
+  branch      Branch   @relation(fields: [branchId], references: [id])
+
+  @@unique([branchId, facilityId])
+  @@index([branchId])
+  @@index([facilityId])
+  @@map("branch_facilities")
+}
+
+// ============================================================
+// SERVICE & PRICING MODELS
+// ============================================================
+
+model Service {
+  id               Int               @id @default(autoincrement())
+  name             String            @unique
+  createdAt        DateTime          @default(now()) @map("created_at")
+  approvalRequests ApprovalRequest[]
+  images           ServiceImage[]
+  vendorServices   VendorService[]
+
+  @@map("services")
+}
+
+model VendorService {
+  id                Int                  @id @default(autoincrement())
+  branchId          Int                  @map("branch_id")
+  serviceId         Int                  @map("service_id")
+  pricePerHour      Decimal?             @map("price_per_hour")
+  pricePerDay       Decimal?             @map("price_per_day")
+  pricePerWeek      Decimal?             @map("price_per_week")
+  pricePerMonth     Decimal?             @map("price_per_month")
+  capacity          Int                  @default(1)
+  availableCapacity Int                  @default(1) @map("available_capacity")
+  availability      Availability[]
+  bookings          Booking[]
+  features          ServiceFeature[]
+  images            VendorServiceImage[]
+  service           Service              @relation(fields: [serviceId], references: [id])
+  branch            Branch               @relation(fields: [branchId], references: [id])
+
+  @@unique([branchId, serviceId])
+  @@index([serviceId])
+  @@map("vendor_services")
+}
+
+model ServiceImage {
+  id        Int      @id @default(autoincrement())
+  serviceId Int      @map("service_id")
+  imageUrl  String   @map("image_url")
+  altText   String?  @map("alt_text")
+  isPrimary Boolean  @default(false) @map("is_primary")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at")
+  service   Service  @relation(fields: [serviceId], references: [id])
+
+  @@index([serviceId])
+  @@map("service_images")
+}
+
+model VendorServiceImage {
+  id              Int           @id @default(autoincrement())
+  vendorServiceId Int           @map("vendor_service_id")
+  imageUrl        String        @map("image_url")
+  altText         String?       @map("alt_text")
+  isPrimary       Boolean       @default(false) @map("is_primary")
+  sortOrder       Int           @default(0) @map("sort_order")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  vendorService   VendorService @relation(fields: [vendorServiceId], references: [id])
+
+  @@index([vendorServiceId])
+  @@map("vendor_service_images")
+}
+
+model Feature {
+  id        Int              @id @default(autoincrement())
+  name      String           @unique
+  icon      String?
+  createdAt DateTime         @default(now()) @map("created_at")
+  services  ServiceFeature[]
+
+  @@map("features")
+}
+
+model ServiceFeature {
+  id              Int           @id @default(autoincrement())
+  vendorServiceId Int           @map("vendor_service_id")
+  featureId       Int           @map("feature_id")
+  quantity        Int           @default(1)
+  feature         Feature       @relation(fields: [featureId], references: [id])
+  vendorService   VendorService @relation(fields: [vendorServiceId], references: [id])
+
+  @@unique([vendorServiceId, featureId])
+  @@index([vendorServiceId])
+  @@index([featureId])
+  @@map("service_features")
+}
+
+// ============================================================
+// AVAILABILITY & BOOKING MODELS
+// ============================================================
+
+model Availability {
+  id              Int           @id @default(autoincrement())
+  vendorServiceId Int           @map("vendor_service_id")
+  date            DateTime
+  isAvailable     Boolean       @default(true) @map("is_available")
+  vendorService   VendorService @relation(fields: [vendorServiceId], references: [id])
+
+  @@index([vendorServiceId, date])
+  @@map("availability")
+}
+
+model Booking {
+  id              Int           @id @default(autoincrement())
+  bookingNumber   String        @unique @map("booking_number")
+  customerId      Int           @map("customer_id")
+  vendorServiceId Int           @map("vendor_service_id")
+  branchId        Int           @map("branch_id")
+  bookingDate     DateTime      @map("booking_date")
+  startTime       DateTime      @map("start_time")
+  duration        Int           // Duration in hours
+  numPeople       Int           @map("num_people")
+  totalPrice      Decimal       @map("total_price")
+  paymentMethod   String        @map("payment_method")
+  paymentStatus   String        @default("PENDING") @map("payment_status")  // PENDING | PAID | REFUNDED
+  bookingStatus   String        @default("UPCOMING") @map("booking_status") // UPCOMING | ACTIVE | COMPLETED | CANCELLED
+  checkInToken    String?       @map("check_in_token")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  branch          Branch        @relation(fields: [branchId], references: [id])
+  vendorService   VendorService @relation(fields: [vendorServiceId], references: [id])
+  customer        User          @relation(fields: [customerId], references: [id])
+  payment         Payment?
+
+  @@index([customerId])
+  @@index([vendorServiceId])
+  @@index([bookingDate])
+  @@map("bookings")
+}
+
+model Payment {
+  id            Int      @id @default(autoincrement())
+  transactionId String   @unique @map("transaction_id")
+  bookingId     Int      @unique @map("booking_id")
+  amount        Decimal
+  status        String   // PENDING | COMPLETED | FAILED | REFUNDED
+  createdAt     DateTime @default(now()) @map("created_at")
+  booking       Booking  @relation(fields: [bookingId], references: [id])
+
+  @@index([bookingId])
+  @@map("payments")
+}
+
+// ============================================================
+// APPROVAL & ADMIN MODELS
+// ============================================================
+
+model ApprovalRequest {
+  id                 Int      @id @default(autoincrement())
+  vendorId           Int      @map("vendor_id")
+  branchId           Int?     @map("branch_id")
+  serviceId          Int?     @map("service_id")
+  type               String   // VENDOR_REGISTRATION | BRANCH_LISTING | SERVICE_ADDITION
+  status             String   @default("PENDING") // PENDING | APPROVED | REJECTED
+  payload            String?
+  payloadHash        String?  @map("payload_hash")
+  rejectionReason    String?  @map("rejection_reason")
+  notificationStatus String?  @map("notification_status")
+  reviewedBy         Int?     @map("reviewed_by")
+  createdAt          DateTime @default(now()) @map("created_at")
+  admin              User?    @relation("AdminReviews", fields: [reviewedBy], references: [id])
+  service            Service? @relation(fields: [serviceId], references: [id])
+  branch             Branch?  @relation(fields: [branchId], references: [id])
+  vendor             User     @relation("VendorRequests", fields: [vendorId], references: [id])
+
+  @@index([vendorId, status])
+  @@map("approval_requests")
+}
+
+// ============================================================
+// AI CONVERSATION MODELS
+// ============================================================
+
+model Conversation {
+  id           Int       @id @default(autoincrement())
+  customerId   Int       @map("customer_id")
+  status       String    @default("ACTIVE") // ACTIVE | CLOSED
+  messageCount Int       @default(0) @map("message_count")
+  summary      String?
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+  customer     User      @relation(fields: [customerId], references: [id])
+  messages     Message[]
+
+  @@index([customerId])
+  @@map("conversations")
+}
+
+model Message {
+  id             Int          @id @default(autoincrement())
+  conversationId Int          @map("conversation_id")
+  senderType     String       @map("sender_type") // USER | AI
+  messageText    String       @map("message_text")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+
+  @@index([conversationId])
+  @@map("messages")
+}
+
+// ============================================================
+// RAG VECTOR STORE (pgvector)
+// ============================================================
+
+model DocumentChunk {
+  id        String   @id @default(uuid())
+  document  String   // Source document name, e.g. 'Vendor Agreement', 'FAQ', 'Privacy Policy'
+  content   String   // The actual chunk of text from the PDF/Word doc
+  metadata  Json?    // Optional filtering metadata, e.g. { "audience": "vendor", "language": "en" }
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Vector embedding from BAAI/bge-m3-unsupervised (1024 dimensions)
+  // NOTE: Prisma cannot directly manage Unsupported types in migrations.
+  // The vector column is created via a raw SQL migration (see below).
+
+  @@map("document_chunks")
+}
+
+// ============================================================
+// USER MEMORY (persistent facts across conversations)
+// ============================================================
+
+model UserMemory {
+  id         Int      @id @default(autoincrement())
+  customerId Int      @map("customer_id")
+  key        String   // e.g. "name", "preferred_location", "company", "email"
+  value      String
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+  customer   User     @relation(fields: [customerId], references: [id])
+
+  @@unique([customerId, key])
+  @@index([customerId])
+  @@map("user_memories")
+}
+
+// ============================================================
+// AUDIT & SECURITY MODELS
+// ============================================================
+
+model SecurityEvent {
+  id        Int      @id @default(autoincrement())
+  userEmail String?  @map("user_email")
+  ipAddress String   @map("ip_address")
+  userAgent String?  @map("user_agent")
+  eventType String   @map("event_type")
+  details   String?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userEmail, eventType, createdAt])
+  @@map("security_events")
+}
+
+model AuditLog {
+  id         Int      @id @default(autoincrement())
+  actorId    Int      @map("actor_id")
+  actorRole  String   @map("actor_role")
+  action     String
+  targetType String   @map("target_type")
+  targetId   Int      @map("target_id")
+  oldValue   String?  @map("old_value")
+  newValue   String?  @map("new_value")
+  ipAddress  String?  @map("ip_address")
+  userAgent  String?  @map("user_agent")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([actorId, action])
+  @@map("audit_logs")
+}
+
+model PriceChangeLog {
+  id              Int      @id @default(autoincrement())
+  vendorId        Int      @map("vendor_id")
+  vendorServiceId Int      @map("vendor_service_id")
+  previousPrice   String?  @map("previous_price")
+  newPrice        String?  @map("new_price")
+  reason          String?
+  approvedBy      Int?     @map("approved_by")
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  @@index([vendorServiceId])
+  @@map("price_change_logs")
+}
